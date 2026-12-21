@@ -23,13 +23,15 @@ env:
   SCITER_NASM_DEBVERSION: "2.14-1"
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
+  # arm64 do Mac: o motor 3.24.5 quebra (rustdesk#16817). x86_64 fica no 3.24.5.
+  FLUTTER_MACOS_ARM_VERSION: "3.44.9"
   ANDROID_FLUTTER_VERSION: "3.24.5" # >= 3.16 is very slow on my android phone, but work well on most of others. We may switch to new flutter after changing to texture rendering (I believe it can solve my problem).
   FLUTTER_RUST_BRIDGE_VERSION: "1.80.1"  # for arm64 linux because official Dart SDK does not work
   FLUTTER_ELINUX_VERSION: "3.16.9"
   TAG_NAME: "${{ inputs.upload-tag }}"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
-  # vcpkg version: 2024.07.12
-  VCPKG_COMMIT_ID: "120deac3062162151622ca4860575a33844ba10b"
+  # vcpkg version: 2026.07.29, igual ao baseline de vcpkg.json da tag 1.5.5
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   ARMV7_VCPKG_COMMIT_ID: "6f29f12e82a8293156836ad81cc9bf5af41fe836"
   VERSION: "${{ inputs.version }}"
   NDK_VERSION: "r28c"
@@ -60,14 +62,14 @@ jobs:
         job:
           - {
               target: x86_64-apple-darwin,
-              os: macos-15-intel, #macos-latest or macos-14 use M1 now, https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners/about-github-hosted-runners#:~:text=14%20GB-,macos%2Dlatest%20or%20macos%2D14,-The%20macos%2Dlatestlabel
+              os: macos-26-intel, # igual ao flutter-build.yml da tag 1.5.5
               extra-build-args: "",
               arch: x86_64,
               vcpkg-triplet: x64-osx,
             }
           - {
               target: aarch64-apple-darwin,
-              os: macos-15, # macos-14 saiu do GitHub: job era cancelado sem runner
+              os: macos-26, # igual ao flutter-build.yml da tag 1.5.5
               # extra-build-args: "--disable-flutter-texture-render", # disable this for mac, because we see a lot of users reporting flickering both on arm and x64, and we can not confirm if texture rendering has better performance if htere is no vram, https://github.com/rustdesk/rustdesk/issues/6296
               extra-build-args: "--screencapturekit",
               arch: aarch64,
@@ -108,7 +110,7 @@ jobs:
 
       - name: Guardar emenda Ankora
         # o checkout do rustdesk abaixo apaga o workspace, entao copia antes
-        run: cp ankora/remote-1.4.9.patch "$RUNNER_TEMP/remote-1.4.9.patch"
+        run: cp ankora/remote-1.5.5.patch "$RUNNER_TEMP/remote-1.5.5.patch"
 
       - name: Checkout source code
         if: ${{ env.VERSION != 'master' }}
@@ -127,7 +129,7 @@ jobs:
 
       - name: Aplicar emenda Ankora
         # antes de qualquer sed; sem continue-on-error: se nao encaixar, o job falha
-        run: git apply --verbose "$RUNNER_TEMP/remote-1.4.9.patch"
+        run: git apply --verbose "$RUNNER_TEMP/remote-1.5.5.patch"
 
       - name: Install imagemagick and potrace and nasm and and
         shell: bash
@@ -259,13 +261,25 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ matrix.job.arch == 'aarch64' && env.FLUTTER_MACOS_ARM_VERSION || env.FLUTTER_VERSION }}
+
+      - name: Keep CocoaPods for Flutter 3.44 (arm64)
+        if: ${{ matrix.job.arch == 'aarch64' }}
+        run: flutter config --no-enable-swift-package-manager
 
       - name: Patch flutter
-        continue-on-error: true
+        if: ${{ matrix.job.arch == 'x86_64' }}
         run: |
             cd $(dirname $(dirname $(which flutter)))
             [[ "3.24.5" == ${{env.FLUTTER_VERSION}} ]] && git apply ${{ github.workspace }}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff
+
+      - name: Patch RustDesk sources for Flutter 3.44 (arm64)
+        if: ${{ matrix.job.arch == 'aarch64' }}
+        shell: bash
+        run: |
+          brew install gnu-sed
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          bash .github/patches/apply_flutter_3.44_source_patches.sh
       
       - name: Workaround for flutter issue
         shell: bash
@@ -274,7 +288,11 @@ jobs:
           # https://github.com/flutter/flutter/issues/133533
           sed -i -e 's/_setFramesEnabledState(false);/\/\/_setFramesEnabledState(false);/g' ../packages/flutter/lib/src/scheduler/binding.dart
           grep -n '_setFramesEnabledState(false);' ../packages/flutter/lib/src/scheduler/binding.dart
-        
+
+      - name: Get Flutter packages (lockfile enforced)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@v1
         with:
@@ -470,7 +488,7 @@ jobs:
       - name: Restore bridge files
         uses: actions/download-artifact@master
         with:
-          name: bridge-artifact
+          name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
           path: ./
 
       - name: Setup vcpkg with Github Actions binary cache
