@@ -134,7 +134,23 @@ jobs:
       - name: Install imagemagick and potrace and nasm and and
         shell: bash
         run: |
-          brew install imagemagick potrace nasm cmake gcc wget ninja
+          # Intel (macos-26) nao tem bottle: gcc leva horas e o link do python@3.15
+          # falha porque idle3.15 ja existe. nasm 2.16 entra no passo seguinte.
+          set +e
+          brew install imagemagick potrace cmake wget ninja
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            brew link --overwrite python@3.15 || true
+            if ! command -v magick >/dev/null || ! command -v potrace >/dev/null; then
+              brew install imagemagick potrace cmake wget ninja
+            fi
+          fi
+          command -v magick
+          command -v potrace
+          command -v cmake
+          command -v wget
+          command -v ninja
           echo "$(brew --prefix imagemagick)/bin" >> $GITHUB_PATH
 
       - name: Update macOS Info.plist and settings
@@ -545,7 +561,8 @@ jobs:
 
       - name: Install build runtime
         run: |
-          brew install llvm create-dmg nasm cmake gcc wget ninja
+          # nasm 2.16 ja foi instalado. gcc nao entra: no Intel nao ha bottle.
+          brew install llvm create-dmg
           # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
