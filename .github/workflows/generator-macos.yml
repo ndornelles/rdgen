@@ -254,7 +254,13 @@ jobs:
           
       - name: Install build runtime
         run: |
-          brew install llvm create-dmg
+          # llvm atual nao tem bottle Intel: so arm64 e linux. Compilar leva
+          # mais de 3 h e o job e cancelado antes. O clang do build e o do Xcode.
+          if [ "${{ matrix.job.arch }}" = "x86_64" ]; then
+            brew install create-dmg
+          else
+            brew install llvm create-dmg
+          fi
           # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
@@ -562,7 +568,13 @@ jobs:
       - name: Install build runtime
         run: |
           # nasm 2.16 ja foi instalado. gcc nao entra: no Intel nao ha bottle.
-          brew install llvm create-dmg
+          # llvm atual nao tem bottle Intel: so arm64 e linux. Compilar leva
+          # mais de 3 h e o job e cancelado antes. O clang do build e o do Xcode.
+          if [ "${{ matrix.job.arch }}" = "x86_64" ]; then
+            brew install create-dmg
+          else
+            brew install llvm create-dmg
+          fi
           # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
